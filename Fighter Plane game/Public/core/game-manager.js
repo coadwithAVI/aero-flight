@@ -58,10 +58,15 @@ class GameManager {
             WORLD_CONFIG.worldSize ?? 10000
         );
 
-        // Renderer
-        this.renderer = new THREE.WebGLRenderer({
-            antialias: !!GAME_CONFIG.antialiasing
-        });
+        // Renderer (with fallbacks for browsers that block the default
+        // WebGL request - see createRenderer)
+        try {
+            this.renderer = this.createRenderer();
+        } catch (e) {
+            console.error("❌ WebGL context could not be created in this browser/context.", e);
+            this.showWebGLUnavailable();
+            return;
+        }
 
         this.renderer.setSize(window.innerWidth, window.innerHeight);
         const dpr = Math.min(1.0, window.devicePixelRatio || 1);
@@ -85,6 +90,89 @@ class GameManager {
         this.animate();
 
         console.log("✅ GameManager Initialized.");
+    }
+
+    // ==========================================================
+    // RENDERER (WebGL context creation with fallbacks)
+    // ==========================================================
+    createRenderer() {
+        const antialias = !!GAME_CONFIG.antialiasing;
+        const attempts = [
+            // Original settings first
+            { antialias },
+            // Softer requests succeed in more environments (embedded /
+            // sandboxed previews, VMs, software rendering): a low-power
+            // preference and no stencil buffer are much easier to grant.
+            { antialias, powerPreference: "low-power", failIfMajorPerformanceCaveat: false, stencil: false },
+            { antialias: false, powerPreference: "low-power", failIfMajorPerformanceCaveat: false, stencil: false }
+        ];
+
+        let lastError = null;
+        for (const options of attempts) {
+            try {
+                return new THREE.WebGLRenderer(options);
+            } catch (e) {
+                lastError = e;
+                console.warn("⚠️ WebGLRenderer attempt failed, retrying with softer options...", e.message);
+            }
+        }
+        throw lastError;
+    }
+
+    // Shown instead of an uncaught "Error creating WebGL context" crash
+    showWebGLUnavailable() {
+        if (document.getElementById("webgl-error")) return;
+
+        const overlay = document.createElement("div");
+        overlay.id = "webgl-error";
+        overlay.innerHTML = `
+            <div class="webgl-card">
+                <h1>⚠ WebGL unavailable</h1>
+                <p>Sky Pilot needs WebGL to render 3D graphics, but this browser
+                context has it disabled, so the game cannot start here.</p>
+                <p><strong>Try this:</strong></p>
+                <ol>
+                    <li>Open the game preview in a <strong>new browser tab</strong> (direct link) instead of the embedded preview frame.</li>
+                    <li>In Chrome/Edge enable <strong>Settings → System → “Use hardware acceleration when available”</strong>, then relaunch the browser.</li>
+                    <li>Use a desktop browser (Chrome/Edge). Some in-app browsers and remote-desktop sessions disable WebGL entirely.</li>
+                    <li>Check <strong>webglreport.com</strong> — if it reports WebGL as disabled, the steps above are required.</li>
+                </ol>
+                <div class="webgl-actions">
+                    <button id="webgl-retry" type="button">RETRY</button>
+                    <a href="./index.html">BACK TO MENU</a>
+                </div>
+            </div>
+            <style>
+                #webgl-error {
+                    position: fixed; inset: 0; z-index: 999999;
+                    background: #050b14; color: #fff;
+                    font-family: Arial, Helvetica, sans-serif;
+                    display: flex; align-items: center; justify-content: center;
+                    padding: 20px;
+                }
+                #webgl-error .webgl-card {
+                    width: min(560px, 94vw);
+                    background: rgba(255,255,255,0.06);
+                    border: 1px solid rgba(255,255,255,0.15);
+                    border-radius: 16px; padding: 24px 28px;
+                    line-height: 1.5; font-size: 15px;
+                }
+                #webgl-error h1 { margin: 0 0 12px; font-size: 26px; color: #ffb3b3; }
+                #webgl-error ol { margin: 8px 0 18px; padding-left: 22px; }
+                #webgl-error li { margin: 8px 0; }
+                #webgl-error .webgl-actions { display: flex; gap: 12px; flex-wrap: wrap; }
+                #webgl-error button, #webgl-error a {
+                    padding: 12px 18px; border-radius: 10px; border: none;
+                    font-weight: bold; cursor: pointer; text-decoration: none;
+                    background: linear-gradient(90deg, #1abc9c, #00d4ff); color: #000;
+                }
+                #webgl-error a { background: rgba(255,255,255,0.12); color: #fff; }
+            </style>
+        `;
+        document.body.appendChild(overlay);
+
+        const retryBtn = document.getElementById("webgl-retry");
+        if (retryBtn) retryBtn.addEventListener("click", () => location.reload());
     }
 
     initSystems() {

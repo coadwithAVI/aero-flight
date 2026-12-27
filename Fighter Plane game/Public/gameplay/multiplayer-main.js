@@ -33,7 +33,10 @@ window.addEventListener("load", () => {
     // 3. GAME ENGINE INIT
     // ------------------------------------------------------------
     const game = new GameManager();
-    game.init(); 
+    game.init();
+
+    // WebGL unavailable: GameManager already showed the help overlay
+    if (!game.renderer) return; 
     game.isPaused = true; // Start paused until lobby launch
     game.isRunning = true;
     window.game = game;

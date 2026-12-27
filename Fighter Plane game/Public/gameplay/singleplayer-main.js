@@ -26,6 +26,10 @@ window.addEventListener("load", () => {
     // ----------------------------------------------------------
     const game = new GameManager();
     game.init();
+
+    // WebGL unavailable: GameManager already showed the help overlay
+    if (!game.renderer) return;
+
     game.procAudio = new ProceduralAudio(window.Settings ? window.Settings.load() : {});
     window.game = game;
 
