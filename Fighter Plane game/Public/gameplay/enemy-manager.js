@@ -564,6 +564,29 @@ class EnemyManager {
     addScore(points = 1) {
         this.score += points;
     }
+
+    // ======================================================
+    // ✅ FIX: singleplayer-main.js restart (R key) par
+    // game.enemyManager.clearAll() call hota hai, par yeh
+    // method exist hi nahi karta tha => TypeError crash.
+    // ======================================================
+    clearAll() {
+        // remove all enemies
+        for (let i = this.enemies.length - 1; i >= 0; i--) {
+            const enemy = this.enemies[i];
+            if (enemy?.mesh && this.scene) this.scene.remove(enemy.mesh);
+        }
+        this.enemies = [];
+
+        // remove all enemy bullets
+        for (let i = this.enemyBullets.length - 1; i >= 0; i--) {
+            const b = this.enemyBullets[i];
+            if (b?.mesh && this.scene) this.scene.remove(b.mesh);
+        }
+        this.enemyBullets = [];
+
+        this.score = 0;
+    }
 }
 
 // utils

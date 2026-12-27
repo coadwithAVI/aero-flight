@@ -125,75 +125,9 @@ document.addEventListener("DOMContentLoaded", () => {
     // Call this once on load
     setupClientListeners();
 
-    // Create Room Logic (Updated)
-    if (btnCreate) {
-        btnCreate.onclick = () => {
-            unlockAudio();
-            setupClientListeners(); // Ensure listener is active
-            
-            const name = (inpName.value || "Pilot").trim();
-            if (!window.mpClient) return setStatus(joinStatus, "Connection System Offline", true);
-
-            if (!window.mpClient.isConnected()) {
-                window.mpClient.connect();
-                setStatus(joinStatus, "Connecting...", false);
-                setTimeout(() => {
-                    if(window.mpClient.isConnected()) window.mpClient.createRoom(name);
-                    else setStatus(joinStatus, "Server Unreachable", true);
-                }, 800);
-                return;
-            }
-
-            localStorage.setItem("SP_MP_NAME", name);
-            window.mpClient.playerName = name;
-            __startLocked = false;
-            if(btnStart) btnStart.disabled = false;
-            
-            setStatus(joinStatus, "Initializing Lobby...");
-            window.mpClient.createRoom(name);
-        };
-    }
-
-    // Join Room Logic (Updated)
-    if (btnJoin) {
-        btnJoin.onclick = () => {
-            unlockAudio();
-            setupClientListeners(); // Ensure listener is active
-
-            const name = (inpName.value || "Pilot").trim();
-            const code = sanitizeCode(inpCode.value);
-            
-            if (!code || code.length !== 4) return setStatus(joinStatus, "Invalid Code (Must be 4 chars)", true);
-            if (!window.mpClient) return setStatus(joinStatus, "System Offline", true);
-            
-            // Disable button to prevent spamming
-            btnJoin.disabled = true;
-            btnJoin.innerText = "SEARCHING...";
-
-            if (!window.mpClient.isConnected()) {
-                window.mpClient.connect();
-                setStatus(joinStatus, "Connecting...", false);
-                setTimeout(() => {
-                    if(window.mpClient.isConnected()) {
-                        window.mpClient.joinRoom(code, name);
-                    } else {
-                        setStatus(joinStatus, "Server Unreachable", true);
-                        btnJoin.disabled = false;
-                        btnJoin.innerText = "JOIN SQUAD";
-                    }
-                }, 800);
-                return;
-            }
-
-            localStorage.setItem("SP_MP_NAME", name);
-            window.mpClient.playerName = name;
-            __startLocked = false;
-            if(btnStart) btnStart.disabled = false;
-            
-            setStatus(joinStatus, "Joining Squad...");
-            window.mpClient.joinRoom(code, name);
-        };
-    }
+    // ✅ FIX: Yahan pehle btnCreate/btnJoin ke handlers DO baar assign
+    // hote the — pehla pair doosre se overwrite ho jata tha (dead code).
+    // Ab sirf final (working) handlers rakhe hain.
 
     // Create Room
     if (btnCreate) {
@@ -353,6 +287,11 @@ document.addEventListener("DOMContentLoaded", () => {
 
         onLobbyUpdate(msg) {
             if (__isGameRunning) return;
+            // ✅ FIX: Game over ke baad server ek final mp_lobby_update
+            // (status "finished") bhejta hai — woh END SCREEN ko lobby
+            // screen se replace kar deta tha. Match end ke baad lobby
+            // update ignore karo.
+            if (__matchEnded) return;
             showOnly(screenLobby);
             
             if(topHUD) topHUD.classList.remove("hidden");
@@ -407,7 +346,12 @@ document.addEventListener("DOMContentLoaded", () => {
         onGameOver(msg) {
             const winnerId = msg?.winnerId || null;
             const reason = msg?.reason || "Game Over";
-            if (Array.isArray(msg?.players)) _renderEndTable(msg.players);
+            // ✅ FIX: Server game-over payload mein stats "stats" field mein
+            // bhejta hai, "players" mein nahi — isliye end-of-match table
+            // hamesha khaali rehti thi.
+            const tableData = Array.isArray(msg?.stats) ? msg.stats
+                : (Array.isArray(msg?.players) ? msg.players : []);
+            _renderEndTable(tableData);
             _endMatch({ winnerId, reason });
         },
 

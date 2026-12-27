@@ -79,6 +79,11 @@ class InputManager {
             // ✅ FIX: Ab Space bar se boost hoga.
             case "boost":        return isPressed("Space", "MobileBoost");
 
+            // --- BRAKE ---
+            // ✅ FIX: PlayerController "brake" action check karta hai,
+            // par yahan koi mapping hi nahi thi => feature dead tha.
+            case "brake":        return isPressed("KeyC", "ControlLeft", "ControlRight", "c");
+
             // --- FIRE (Updated: Shift Key) ---
             // ✅ FIX: Ab kisi bhi Shift key se fire hoga (ya Mouse click).
             case "fire":         return !!(this.mouse.isDown || isPressed("ShiftLeft", "ShiftRight", "Shift", "MobileFire"));

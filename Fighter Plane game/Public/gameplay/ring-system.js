@@ -207,10 +207,15 @@ class RingSystem {
     const d = playerMesh.position.distanceTo(ring.mesh.position);
 
     if (d <= this.triggerRadius) {
-      const ok = this.claimRing(this.currentIndex);
+      // ✅ FIX (off-by-one): claimRing() ke baad currentIndex
+      // NEXT ring par chala jata hai, isliye pehle claimed index
+      // save karo — warna server ko galat (next) index jata tha
+      // aur MP mein ring claim kabhi accept nahi hota tha.
+      const claimedIndex = this.currentIndex;
+      const ok = this.claimRing(claimedIndex);
 
       if (ok && mpClient && typeof mpClient.claimRing === "function") {
-        mpClient.claimRing(this.currentIndex);
+        mpClient.claimRing(claimedIndex);
       }
     }
   }

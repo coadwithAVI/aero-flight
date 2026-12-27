@@ -107,7 +107,9 @@ class GameManager {
 
         // Map
         this.map = new GameMap(this.scene);
-        this.terrainMesh
+
+        // ✅ FIX: Yahan ek stray line thi: `this.terrainMesh`
+        // (no-op expression, kuch karti nahi thi) — hata di.
 
         // Player
         this.playerController = new PlayerController(this.scene, this.inputManager);

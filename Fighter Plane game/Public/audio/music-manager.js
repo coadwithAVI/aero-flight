@@ -20,7 +20,12 @@ class MusicManager {
 
         // ✅ Disabled by default because ProceduralAudio handles music
         this.enabled = !!options.enabled; // default false
-        this.volume = options.volume ?? 0.15;
+        // ✅ FIX: settings.html ke saved volumes apply karo
+        const cfgMaster = (typeof GAME_CONFIG !== "undefined" && typeof GAME_CONFIG.masterVolume === "number")
+            ? GAME_CONFIG.masterVolume : 1.0;
+        const cfgMusic = (typeof GAME_CONFIG !== "undefined" && typeof GAME_CONFIG.musicVolume === "number")
+            ? GAME_CONFIG.musicVolume : 1.0;
+        this.volume = (options.volume ?? 0.15) * cfgMaster * cfgMusic;
     }
 
     init() {

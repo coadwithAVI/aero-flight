@@ -379,7 +379,11 @@ class UIManager {
         if (this.settingsBtn) {
             this.settingsBtn.addEventListener("click", () => {
                 if (typeof this.onSettings === "function") this.onSettings();
-                else alert("Settings not implemented yet.");
+                else {
+                    // ✅ FIX: Pehle yahan "Settings not implemented yet."
+                    // alert aata tha jabki settings.html exist karti hai.
+                    window.location.href = "settings.html";
+                }
             });
         }
 
@@ -423,12 +427,31 @@ class UIManager {
     hidePause() {
         if (this.pauseMenu) this.pauseMenu.classList.add('hidden');
         if (this.hudContainer) this.hudContainer.style.filter = 'none';
+        // ✅ FIX: menu hide hote hi mode reset karo — warna restart ke baad
+        // _mode "gameover"/"victory" hi reh jata tha aur baad mein RESUME
+        // click galat "play again" path par ja sakta tha.
+        this._mode = "pause";
+    }
+
+    // ✅ FIX: singleplayer-main.js hideGameOver() call karta hai
+    // (restart flow), par method exist hi nahi karta tha =>
+    // TypeError crash. Ye aliases add kar diye.
+    hideGameOver() {
+        this.hidePause();
+    }
+
+    hideVictory() {
+        this.hidePause();
     }
 
     // ✅ FIXED VICTORY SCREEN
     showVictory() {
-        this._mode = "victory";
+        // ✅ FIX: showPause() _mode ko "pause" par reset kar deta hai,
+        // isliye pehle showPause() call karo, PHIR _mode set karo.
+        // Warna _mode kabhi "victory" nahi banta tha aur PLAY AGAIN
+        // button galat (resume) path par chala jata tha.
         this.showPause();
+        this._mode = "victory";
 
         const title = this.pauseMenu?.querySelector(".menu-title");
         if (title) title.innerText = "MISSION COMPLETE";
@@ -441,8 +464,9 @@ class UIManager {
 
     // ✅ FIXED GAME OVER SCREEN
     showGameOver() {
-        this._mode = "gameover";
+        // ✅ FIX: same ordering — showPause() resets _mode, so set it after.
         this.showPause();
+        this._mode = "gameover";
 
         const title = this.pauseMenu?.querySelector(".menu-title");
         if (title) title.innerText = "SYSTEM FAILURE";
