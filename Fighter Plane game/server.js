@@ -89,8 +89,22 @@ const SERVER_CONFIG = {
 
   // bullets (MP)
   BULLET_DAMAGE: 5,
-  BULLET_LIFETIME_MS: 2000
+  BULLET_LIFETIME_MS: 2000,
+  BULLET_SPEED: 520 // ✅ units/sec (client BulletSystem default se match)
 };
+
+// ✅ FIX: quaternion se forward (+Z) direction nikalne ka helper.
+// Iske bina server bullets ko static rakhta tha (spawn point par
+// freeze) aur remote clients ko stationary bullets dikhti thi.
+function forwardFromQuat(q) {
+  if (!q || typeof q.w !== "number") return { x: 0, y: 0, z: 1 };
+  const x = q.x || 0, y = q.y || 0, z = q.z || 0, w = q.w;
+  return {
+    x: 2 * (z * x + w * y),
+    y: 2 * (z * y - w * x),
+    z: 1 - 2 * (x * x + y * y)
+  };
+}
 
 // ----------------------------------------------------------
 // ✅ MULTIPLAYER STATE
@@ -254,6 +268,19 @@ setInterval(() => {
     if (room.status !== "playing") continue;
 
     room.tick++;
+
+    const dtSec = TICK_INTERVAL_MS / 1000;
+
+    // ✅ FIX: bullets ko server par simulate karo (position advance)
+    // taaki remote clients ko moving bullets dikhein — pehle har bullet
+    // apne spawn point par freeze rehti thi jab tak expire na ho jaye.
+    for (const b of room.bullets) {
+      if (b.v && b.p) {
+        b.p.x += b.v.x * dtSec;
+        b.p.y += b.v.y * dtSec;
+        b.p.z += b.v.z * dtSec;
+      }
+    }
 
     // cleanup bullets
     room.bullets = room.bullets.filter(b => (t - b.createdAt) < SERVER_CONFIG.BULLET_LIFETIME_MS);
@@ -480,12 +507,21 @@ io.on("connection", (socket) => {
 
     const bulletId = Math.random().toString(36).substring(2, 10);
 
+    const bq = data.q || shooter.q;
+    const dir = forwardFromQuat(bq);
+
     room.bullets.push({
       id: bulletId,
       ownerId: socket.id,
       createdAt: nowMs(),
-      p: data.p || shooter.p,
-      q: data.q || shooter.q
+      p: data.p || { ...shooter.p },
+      q: bq,
+      // ✅ velocity store karo taaki tick loop mein move ho sake
+      v: {
+        x: dir.x * SERVER_CONFIG.BULLET_SPEED,
+        y: dir.y * SERVER_CONFIG.BULLET_SPEED,
+        z: dir.z * SERVER_CONFIG.BULLET_SPEED
+      }
     });
 
     io.to(rId).emit("mp_event", {
@@ -525,11 +561,15 @@ io.on("connection", (socket) => {
     if (!attacker.alive || !target.alive) return;
     if (attacker.id === target.id) return;
 
-    // Optional: validate bullet exists & belongs to attacker
+    // ✅ FIX: Pehle bulletId milne na par hit reject ho jata tha.
+    // Problem: client apne LOCAL bullet ka random id bhejta hai, jo
+    // server ke bullet ids se kabhi match nahi karta => har hit reject
+    // hota tha => multiplayer mein kabhi damage/kill hota hi nahi tha.
+    // Ab: sirf tab reject karo jab bullet mil jaye AUR woh attacker ka
+    // na ho. Na mile to hit accept karo (client-side hit detection par bharosa).
     if (bulletId) {
       const b = room.bullets.find(bb => bb.id === bulletId);
-      if (!b) return; // bullet invalid/expired
-      if (b.ownerId !== attacker.id) return; // not your bullet
+      if (b && b.ownerId !== attacker.id) return; // not your bullet
     }
 
     // apply damage
@@ -582,8 +622,13 @@ io.on("connection", (socket) => {
     const p = room.players.find(pp => pp.id === socket.id);
     if (!p || !p.alive) return;
 
+    // ✅ FIX: Client ke paas 8 rings hain (absolute index 0..7), jabki
+    // server lap-relative index (0..3) expect karta tha => 4th ring ke
+    // baad har claim reject hota tha aur win condition kabhi reach
+    // nahi hoti thi. Ab dono accept karo: lap-relative YA absolute
+    // sequential index. (Order ab bhi strictly enforced hai.)
     const expectedIndex = p.rings % SERVER_CONFIG.RINGS_PER_LAP;
-    if (ringIndex !== expectedIndex) return;
+    if (ringIndex !== expectedIndex && ringIndex !== p.rings) return;
 
     p.rings += 1;
     p.score += SERVER_CONFIG.SCORE_RING;

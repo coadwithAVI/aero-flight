@@ -15,7 +15,8 @@ class MPHitDetection {
   }
 
   update(dt) {
-    if (!this.mp.socket || !this.mp.isConnected) return;
+    // ✅ FIX: isConnected method hai — bina () ke hamesha truthy rehta tha.
+    if (!this.mp.socket || !this.mp.isConnected()) return;
     const localId = this.mp.socket.id;
 
     const bullets = this.bullets?.bullets; 
@@ -54,18 +55,19 @@ class MPHitDetection {
            if (currentRoom) {
                const hitData = {
                    roomId: currentRoom,
-                   targetId: rp.id, 
+                   targetId: rp.id,
                    attackerId: localId,
                    damage: this.damage,
                    bulletId: b.id
                };
 
-               // Send both event types for reliability
-               this.mp.socket.emit("mp_event", {
-                   type: "HIT",
-                   ...hitData
-               });
-               
+               // ✅ FIX: Pehle yahan "mp_event"(HIT) AUR "mp_hit" dono bheje
+               // jate the. Server "mp_event" ko sabko relay karta hai aur
+               // "mp_hit" par bhi DAMAGE broadcast karta hai => target par
+               // DOUBLE damage lagta tha (15 relay + 5 server) aur client
+               // vs server HP desync ho jata tha.
+               // Ab sirf authoritative "mp_hit" bhejte hain — server hi
+               // DAMAGE/KILL broadcast karega.
                this.mp.socket.emit("mp_hit", hitData);
            }
 

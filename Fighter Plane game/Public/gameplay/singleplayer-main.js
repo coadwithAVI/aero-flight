@@ -35,8 +35,20 @@ window.addEventListener("load", () => {
         if (game.procAudio) await game.procAudio.unlock();
     }, { once: true });
 
-    // Mobile controls (optional)
-    new MobileControls(game.inputManager);
+    // ✅ FIX: keyboard se bhi audio unlock ho jaye (pehle sirf click tha)
+    window.addEventListener("keydown", async () => {
+        if (game.procAudio) await game.procAudio.unlock();
+    }, { once: true });
+
+    // ✅ FIX: MobileControls desktop par bhi render ho jata tha
+    // (joystick + buttons hamesha visible). Ab sirf touch devices par.
+    const isTouchDevice =
+        /Android|iPhone|iPad|iPod/i.test(navigator.userAgent) ||
+        (navigator.maxTouchPoints > 0);
+
+    if (isTouchDevice) {
+        new MobileControls(game.inputManager);
+    }
 
     // ----------------------------------------------------------
     // 2) Terrain mesh connect to player (IMPORTANT)
@@ -107,16 +119,17 @@ window.addEventListener("load", () => {
     game.enemyManager.init();
 
     // ----------------------------------------------------------
-    // ✅ NEW: Enemy Bullets + Enemy Weapon
+    // ✅ FIX: EnemyWeaponSystem + EnemyBulletSystem ka poora block
+    // hata diya. Woh system kabhi fire nahi karta tha kyunki:
+    //   1) enemy-weapon-system.js mein `!e.alive` check hai, par
+    //      EnemyManager enemies par `alive` set hi nahi karta.
+    //   2) Uske bullets CollisionSystem mein kabhi check hi nahi
+    //      hote (sirf EnemyManager ke internal bullets check hote hain).
+    //   3) Woh EnemyManager ke fireCooldown ko dobara decrement karta
+    //      tha (double speed cooldown bug).
+    // EnemyManager ka apna firing system already kaam karta hai
+    // aur CollisionSystem usi ke bullets ko handle karta hai.
     // ----------------------------------------------------------
-    const enemyBulletSystem = new EnemyBulletSystem(game.scene);
-
-    const enemyWeaponSystem = new EnemyWeaponSystem(
-        game.enemyManager,
-        enemyBulletSystem,
-        game.playerController,
-        { range: 1400 }
-    );
 
     // ----------------------------------------------------------
     // 6) Collisions
@@ -125,8 +138,7 @@ window.addEventListener("load", () => {
         game.playerController,
         bulletSystem,
         game.enemyManager,
-        game.sfx,
-        enemyBulletSystem // ✅ pass enemy bullets
+        game.sfx
     );
 
     // ----------------------------------------------------------
@@ -141,25 +153,38 @@ window.addEventListener("load", () => {
     // ⏸ Pause Menu Buttons
     // ======================================================
     if (game.uiManager) {
-        game.uiManager.pauseBtn.onclick = () => {
+        // ✅ FIX: Pehle raw .onclick assign hota tha — iski wajah se
+        // UIManager ke internal listeners KE SAATH handlers double-fire
+        // hote the (SETTINGS dabane par pehle ek faaltu "not implemented"
+        // alert aata tha, phir navigation hota tha; PLAY AGAIN par
+        // conflict ho jata tha). Ab official callback setters use ho rahe
+        // hain, isliye har button ka sirf ek hi handler chalega.
+        game.uiManager.setOnPause(() => {
             game.isPaused = true;
             game.uiManager.showPause();
             if (game.procAudio) game.procAudio.medkit();
-        };
+        });
 
-        game.uiManager.resumeBtn.onclick = () => {
+        game.uiManager.setOnResume(() => {
             game.isPaused = false;
             game.uiManager.hidePause();
             if (game.procAudio) game.procAudio.medkit();
-        };
+        });
 
-        game.uiManager.settingsBtn.onclick = () => {
+        game.uiManager.setOnSettings(() => {
             window.location.href = "./settings.html";
-        };
+        });
 
-        game.uiManager.abortBtn.onclick = () => {
+        game.uiManager.setOnAbort(() => {
             window.location.href = "./index.html";
-        };
+        });
+
+        // ✅ FIX: Victory/GameOver ka "PLAY AGAIN"/"RESTART" button
+        // ab poora match reset karta hai. Pehle yeh button sirf page
+        // reload kar deta tha aur main menu par wapas phenk deta tha.
+        game.uiManager.setOnPlayAgain(() => {
+            restartMatch();
+        });
     }
 
     // ----------------------------------------------------------
@@ -186,21 +211,11 @@ window.addEventListener("load", () => {
             game.inputManager.update(dt);
         }
 
-        // ======================================================
-        // ⏸ Pause Toggle (ESC + button)
-        // ======================================================
-        if (game.uiManager && game.inputManager) {
-            if (game.inputManager.getAction("pause")) {
-                game.isPaused = !game.isPaused;
-
-                if (game.isPaused) {
-                    game.uiManager.showPause();
-                    if (game.procAudio) game.procAudio.medkit();
-                } else {
-                    game.uiManager.hidePause();
-                }
-            }
-        }
+        // ✅ FIX: Yahan pehle ESC pause ka dead code tha —
+        // game.inputManager.getAction("pause") kabhi true nahi hota tha
+        // kyunki InputManager mein "pause" case exist hi nahi karta.
+        // ESC toggle ab file ke end mein edge-triggered keydown
+        // listener se handle hota hai.
 
         // ---- PLAYER
         if (game.playerController) {
@@ -221,9 +236,9 @@ window.addEventListener("load", () => {
         weaponSystem.update(dt);
         bulletSystem.update(dt);
 
-        // ✅ NEW: ENEMY BULLETS
-        enemyWeaponSystem.update(dt);
-        enemyBulletSystem.update(dt);
+        // ✅ FIX: enemyWeaponSystem/enemyBulletSystem ke updates hata diye
+        // (dead system — kabhi fire nahi karta tha, sirf fireCooldown
+        // ko double-speed se khaata tha).
 
         // ---- ENEMIES
         if (game.enemyManager) {
@@ -380,24 +395,53 @@ window.addEventListener("load", () => {
     };
 
     // ----------------------------------------------------------
-    // 9) Restart
+    // 9) Restart (R key) + ESC Pause Toggle
     // ----------------------------------------------------------
     window.addEventListener("keydown", (e) => {
+        // ⏸ ESC: pause toggle (edge-triggered — ek press = ek toggle)
+        // ✅ FIX: pehle ESC ke liye game loop mein getAction("pause")
+        // poll hota tha jo kabhi true nahi hota tha (InputManager mein
+        // "pause" mapping hi nahi hai) => ESC se pause kabhi nahi hota tha.
+        if (e.code === "Escape") {
+            if (!game.playerController) return;
+            if (game.playerController.health <= 0) return; // death screen chal rahi hai
+            // Sirf normal pause mode mein toggle karo — victory/gameover
+            // overlay ko ESC se dismiss mat karo.
+            if (game.uiManager && game.uiManager._mode && game.uiManager._mode !== "pause") return;
+
+            game.isPaused = !game.isPaused;
+
+            if (game.isPaused) {
+                game.uiManager?.showPause();
+                if (game.procAudio) game.procAudio.medkit();
+            } else {
+                game.uiManager?.hidePause();
+            }
+            return;
+        }
+
         if (e.key.toLowerCase() !== "r") return;
         if (!game.playerController) return;
         if (game.playerController.health > 0) return;
 
         console.log("🔁 Restarting...");
+        restartMatch();
+    });
 
+    // ✅ Shared restart routine (R key + PLAY AGAIN/RESTART button)
+    function restartMatch() {
         game.isPaused = false;
 
-        if (game.uiManager) game.uiManager.hideGameOver();
+        // ✅ FIX: pehle yahan uiManager.hideGameOver() call hota tha
+        // jo exist hi nahi karta tha => TypeError, restart crash.
+        if (game.uiManager) game.uiManager.hidePause();
 
         game.playerController.respawnInstant();
 
         bulletSystem.clearAll();
-        enemyBulletSystem.clearAll();
 
+        // ✅ FIX: pehle enemyManager.clearAll() exist hi nahi karta
+        // tha => TypeError. Method ab EnemyManager mein add ho chuka hai.
         if (game.enemyManager) {
             game.enemyManager.clearAll();
             game.enemyManager.init();
@@ -418,8 +462,10 @@ window.addEventListener("load", () => {
             }
         }
 
+        if (game.procAudio) game.procAudio.stopBoost();
+
         console.log("✅ Restart done.");
-    });
+    }
 
     console.log("✅ Singleplayer ready.");
 });

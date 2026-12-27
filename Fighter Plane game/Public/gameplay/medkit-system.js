@@ -158,6 +158,11 @@ class MedkitSystem {
                 // heal
                 playerController.health = Math.min(100, playerController.health + this.healAmount);
 
+                // ✅ pickup sound (safe optional call)
+                if (window.game?.procAudio && typeof window.game.procAudio.medkit === "function") {
+                    window.game.procAudio.medkit();
+                }
+
                 // hide + cooldown
                 med.mesh.visible = false;
                 med.cooldown = this.respawnDelay;

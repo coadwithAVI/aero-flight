@@ -17,8 +17,23 @@ window.addEventListener("load", () => {
     window.mobileState = { x: 0, y: 0, fire: false, boost: false };
 
     const procAudio = (typeof ProceduralAudio !== "undefined") ? new ProceduralAudio() : null;
-    const sfx = (typeof SFXManager !== "undefined") ? new SFXManager({ masterVolume: 0.4, enableEngineHum: false }) : null;
-    
+
+    // ------------------------------------------------------------
+    // 3. GAME ENGINE INIT
+    // ------------------------------------------------------------
+    const game = new GameManager();
+    game.init();
+    game.isPaused = true; // Start paused until lobby launch
+    game.isRunning = true;
+    window.game = game;
+
+    // ✅ FIX: Pehle yahan DOOSRA SFXManager banaya jata tha (do AudioContexts!)
+    // aur window.game.procAudio kabhi set hi nahi hota tha — isliye mp-ui.js
+    // ka unlockAudio/lobby-music/victory-defeat sound sab dead the.
+    // Ab GameManager wala hi sfx use karenge aur procAudio ko game par set karenge.
+    const sfx = game.sfx;
+    game.procAudio = procAudio;
+
     // Audio Unlocker
     const unlockAudio = () => {
         if(sfx) sfx.init();
@@ -29,15 +44,6 @@ window.addEventListener("load", () => {
     document.addEventListener('click', unlockAudio);
     document.addEventListener('touchstart', unlockAudio);
 
-    // ------------------------------------------------------------
-    // 3. GAME ENGINE INIT
-    // ------------------------------------------------------------
-    const game = new GameManager();
-    game.init(); 
-    game.isPaused = true; // Start paused until lobby launch
-    game.isRunning = true;
-    window.game = game;
-
     if (!game.uiManager && typeof UIManager !== "undefined") {
         game.uiManager = new UIManager();
     }
@@ -46,6 +52,12 @@ window.addEventListener("load", () => {
     if (game.renderer?.domElement) {
         game.renderer.domElement.style.display = "none";
     }
+
+    // ✅ FIX: Singleplayer-style HUD (health bars + pause button) aur
+    // minimap lobby screen ke upar dikhte the kyunki GameManager.init
+    // unhe turant bana deta hai. Game start tak hide rakho.
+    if (game.uiManager?.hudContainer) game.uiManager.hudContainer.style.display = "none";
+    if (game.minimap?.canvas) game.minimap.canvas.style.display = "none";
 
     // ------------------------------------------------------------
     // 4. MOBILE INPUTS (Joystick & Buttons)
@@ -196,7 +208,15 @@ window.addEventListener("load", () => {
         
         // Show the 3D Canvas
         if (game.renderer?.domElement) game.renderer.domElement.style.display = "block";
-        
+
+        // ✅ FIX: HUD + minimap game start par wapas dikhao
+        if (game.uiManager?.hudContainer) game.uiManager.hudContainer.style.display = "";
+        if (game.minimap?.canvas) game.minimap.canvas.style.display = "";
+
+        // ✅ FIX: lobby music se game music par switch karo
+        // (pehle MP mein game start par koi music nahi bajta tha)
+        if (procAudio) procAudio.playGameMusic();
+
         // Initialize Player/Map
         freshStartMatch(msg);
 
@@ -239,6 +259,18 @@ window.addEventListener("load", () => {
             case "FIRE":
                 if (evt.ownerId !== myId && sfx) sfx.playShoot();
                 break;
+
+            // ✅ FIX: Server ka mp_score_update kabhi handle hi nahi hota tha
+            // (switch mein "SCORE" case hi nahi tha) => HUD score hamesha 0.
+            case "SCORE": {
+                const m = evt.msg || {};
+                if (m.id === myId && game.playerController) {
+                    if (typeof m.score === "number") game.playerController.score = m.score;
+                    if (typeof m.rings === "number") game.playerController.rings = m.rings;
+                    if (typeof m.kills === "number") game.playerController.kills = m.kills;
+                }
+                break;
+            }
         }
     };
 
@@ -250,10 +282,12 @@ window.addEventListener("load", () => {
     function freshStartMatch(msg) {
         // Create Player if not exists
         if (!game.playerController) {
-            game.playerController = new PlayerController(game.scene, game.inputManager, game.camera);
+            // ✅ FIX: PlayerController ka 3rd param terrainMesh hai, camera nahi.
+            // Pehle yahan game.camera pass ho raha tha (galat).
+            game.playerController = new PlayerController(game.scene, game.inputManager, null);
             let terrain = game.map?.terrainMesh || game.scene.getObjectByName("Terrain");
             if (terrain) game.playerController.setTerrainMesh(terrain);
-            
+
             game.cameraSystem = new CameraSystem(game.camera);
             game.cameraSystem.setTarget(game.playerController);
         }
@@ -270,7 +304,6 @@ window.addEventListener("load", () => {
         if (pc.respawnInstant) pc.respawnInstant();
         else {
             pc.mesh.position.set(0, 400, 0);
-            pc.rb.velocity.set(0,0,0);
         }
 
         // Reset Systems
@@ -280,7 +313,10 @@ window.addEventListener("load", () => {
     }
 
     function resetRingSystem(seed) {
-        if (ringSystem && ringSystem.rings) {
+        // ✅ FIX: purane rings ko saaf destroy karo
+        if (ringSystem && typeof ringSystem.destroy === "function") {
+            ringSystem.destroy();
+        } else if (ringSystem && ringSystem.rings) {
             ringSystem.rings.forEach(r => { if (r.mesh && r.mesh.parent) r.mesh.parent.remove(r.mesh); });
         }
         ringSystem = null;
@@ -290,12 +326,12 @@ window.addEventListener("load", () => {
                 ringSystem = new RingSystem(game.scene, terrain, { seed: seed });
                 ringSystem.currentIndex = 0;
                 ringSystem._setActiveRing(0);
-                ringSystem.onRingClaim = (idx) => {
-                    if (performance.now() > ringClaimBlockedUntil && mpClient.isConnected()) {
-                        if (procAudio) procAudio.ring(); 
-                        mpClient.claimRing(idx);
-                    }
-                };
+
+                // ✅ FIX: Pehle yahan ringSystem.onRingClaim assign hota tha,
+                // par RingSystem us hook ko kabhi call hi nahi karta tha
+                // => ring claim server tak pahunchta hi nahi tha!
+                // Ab ringSystem.update(dt, mesh, mpClient) mein mpClient
+                // pass hota hai (game loop mein), jo claimRing report karta hai.
             }
         }
     }
@@ -319,11 +355,12 @@ window.addEventListener("load", () => {
             const groundH = hits[0].point.y;
             if (p.y < groundH + 3.0) {
                 if (pc.health > 0) {
-                    pc.health -= 2.0; 
-                    p.y = groundH + 5.0; 
-                    pc.speed *= 0.9;
+                    pc.health -= 2.0;
+                    p.y = groundH + 5.0;
+                    // ✅ FIX: `pc.speed *= 0.9` hata diya — PlayerController mein
+                    // `speed` property exist hi nahi karti (undefined * 0.9 = NaN).
                     if (game.cameraSystem?.addShake) game.cameraSystem.addShake(0.5);
-                    if (game.uiManager) game.uiManager.update(pc.speed, pc.health, pc.score, 100);
+                    if (game.uiManager) game.uiManager.update(pc.speed || 0, pc.health, pc.score || 0, 100);
                 }
             }
         }
@@ -355,38 +392,35 @@ window.addEventListener("load", () => {
 
                 // 2. MOBILE INPUTS (Fail-Safe Logic)
                 if (window.mobileState) {
-                    const threshold = 0.15; 
-                    
-                    // Reset ALL possible mobile/boost keys first
+                    const threshold = 0.15;
+
+                    // Reset mobile keys first
                     game.inputManager.keys['MobileUp'] = false;
                     game.inputManager.keys['MobileDown'] = false;
                     game.inputManager.keys['MobileLeft'] = false;
                     game.inputManager.keys['MobileRight'] = false;
                     game.inputManager.keys['MobileFire'] = false;
                     game.inputManager.keys['MobileBoost'] = false;
-                    
-                    // ✅ Reset PC keys mapped to mobile (prevents sticking)
-                    game.inputManager.keys['ShiftLeft'] = false;
-                    game.inputManager.keys['Shift'] = false;
-                    game.inputManager.keys['Space'] = false;
 
                     // Apply Joystick
                     if (window.mobileState.x > threshold) game.inputManager.keys['MobileRight'] = true;
                     else if (window.mobileState.x < -threshold) game.inputManager.keys['MobileLeft'] = true;
-                    
+
                     if (window.mobileState.y > threshold) game.inputManager.keys['MobileDown'] = true;
                     else if (window.mobileState.y < -threshold) game.inputManager.keys['MobileUp'] = true;
 
-                    // Apply Buttons
+                    // ✅ FIX: Pehle FIRE button `Space = true` set karta tha —
+                    // aur Space = BOOST hai, isliye mobile par fire dabate hi
+                    // plane boost bhi karne lagta tha.
                     if (window.mobileState.fire) {
                         game.inputManager.keys['MobileFire'] = true;
-                        game.inputManager.keys['Space'] = true; 
                     }
+
+                    // ✅ FIX: Pehle BOOST button `ShiftLeft/Shift = true` set karta
+                    // tha — aur Shift = FIRE hai, isliye boost dabate hi
+                    // guns bhi fire hone lagti thi.
                     if (window.mobileState.boost) {
-                        // ✅ FORCE ALL SHIFT KEYS to ensure detection
                         game.inputManager.keys['MobileBoost'] = true;
-                        game.inputManager.keys['ShiftLeft'] = true;
-                        game.inputManager.keys['Shift'] = true;
                     }
                 }
 
@@ -396,7 +430,9 @@ window.addEventListener("load", () => {
                 // Fire
                 if (game.inputManager.getAction("fire")) {
                     if (now - lastFireTime > FIRE_DELAY) {
-                        if (mpClient.isInRoom) {
+                        // ✅ FIX: isInRoom method hai, property nahi
+                        // (bina () ke hamesha truthy rehta tha)
+                        if (mpClient.isInRoom()) {
                             mpClient.fire(game.playerController.mesh.position, game.playerController.mesh.quaternion);
                         }
                         lastFireTime = now;
@@ -415,7 +451,7 @@ window.addEventListener("load", () => {
                 }
 
                 // Send Network Transform
-                if (mpClient.isInRoom && game.playerController.mesh) {
+                if (mpClient.isInRoom() && game.playerController.mesh) {
                     mpClient.sendTransform(game.playerController.mesh.position, game.playerController.mesh.quaternion);
                 }
             }
@@ -447,8 +483,12 @@ window.addEventListener("load", () => {
             }
 
             // Rings & Systems Update
+            // ✅ FIX: mpClient pass karo taaki ring claim server ko report ho.
+            // Pehle bina mpClient ke call hota tha => server ko kabhi pata hi
+            // nahi chalta tha ki player ne ring liya => score/win kabhi trigger
+            // nahi hota tha.
             if (ringSystem && performance.now() > ringClaimBlockedUntil && game.playerController?.mesh) {
-                ringSystem.update(dt, game.playerController.mesh);
+                ringSystem.update(dt, game.playerController.mesh, mpClient);
             }
 
             weaponSystem.update(dt);
@@ -479,7 +519,12 @@ window.addEventListener("load", () => {
             console.error("⚠️ Game Loop Error:", err);
         }
     };
-    
-    // START LOOP
-    game.animate();
+
+    // ✅ FIX: Yahan `game.animate()` dubara call karne se DOUBLE
+    // requestAnimationFrame loop ban jata tha (GameManager.init() pehle se
+    // hi loop chala chuka hai, jo dynamic dispatch se isi override ko
+    // call karta hai) => har frame sab kuch 2 baar update/render hota tha,
+    // aur network transforms bhi 2x bheje jate the. Loop already running hai,
+    // isliye yahan direct call ki zaroorat NAHI hai.
+    console.log("✅ Multiplayer ready. (game loop already running via GameManager)");
 });

@@ -217,8 +217,16 @@ class PlayerController {
             (this.input.getAction("rollRight") ? 1 : 0) -
             (this.input.getAction("rollLeft") ? 1 : 0);
 
-        this.desiredPitch = (-pitchInput) * this.maxPitch;
-        this.desiredRoll = (rollInput) * this.maxRoll;
+        // ✅ FIX: Settings page (settings.html) ke sensitivity / invertY
+        // ko actually apply karo. Defaults (sens=1, invertY=false) par
+        // behavior bilkul same rehta hai.
+        const sens = (typeof GAME_CONFIG !== "undefined" && typeof GAME_CONFIG.sensitivity === "number")
+            ? GAME_CONFIG.sensitivity
+            : 1;
+        const invertY = (typeof GAME_CONFIG !== "undefined" && !!GAME_CONFIG.invertY) ? -1 : 1;
+
+        this.desiredPitch = (-pitchInput) * this.maxPitch * sens * invertY;
+        this.desiredRoll = (rollInput) * this.maxRoll * sens;
 
         // ======================================================
         // 4) Smooth Pitch / Roll

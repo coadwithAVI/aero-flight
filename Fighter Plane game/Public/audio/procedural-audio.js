@@ -9,7 +9,12 @@ class ProceduralAudio {
 
     // master volume
     this.master = this.ctx.createGain();
-    this.master.gain.value = 0.5;
+    // ✅ FIX: settings.html ka saved master volume apply karo
+    // (default 1.0 => pehle jaisa 0.5 hi rahega)
+    const cfgMaster = (typeof GAME_CONFIG !== "undefined" && typeof GAME_CONFIG.masterVolume === "number")
+      ? GAME_CONFIG.masterVolume
+      : 1.0;
+    this.master.gain.value = 0.5 * cfgMaster;
     this.master.connect(this.ctx.destination);
 
     // music control
@@ -225,6 +230,18 @@ class ProceduralAudio {
 
     osc2.start(t);
     osc2.stop(t + 0.3);
+  }
+
+  // ✅ FIX: yeh method singleplayer-main.js mein pause/resume
+  // buttons aur medkit pickup par call hota tha, par exist hi
+  // nahi karta tha => TypeError se button click crash ho jata tha.
+  medkit() {
+    const ctx = this.ctx;
+    const t = ctx.currentTime;
+
+    // soft "heal" chime (two rising notes)
+    this._playNote(660, "sine", 0.18, 0.12, 0.0);
+    this._playNote(990, "sine", 0.22, 0.10, 0.08);
   }
 
   shoot() {

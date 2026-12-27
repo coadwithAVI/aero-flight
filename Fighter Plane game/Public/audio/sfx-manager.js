@@ -16,7 +16,13 @@ class SFXManager {
         this.ctx = new AudioContext();
 
         this.masterGain = this.ctx.createGain();
-        this.masterGain.gain.value = options.masterVolume ?? 0.3;
+        // ✅ FIX: settings.html ke saved volumes apply karo
+        // (defaults par output pehle jaisa hi rahega)
+        const cfgMaster = (typeof GAME_CONFIG !== "undefined" && typeof GAME_CONFIG.masterVolume === "number")
+            ? GAME_CONFIG.masterVolume : 1.0;
+        const cfgSfx = (typeof GAME_CONFIG !== "undefined" && typeof GAME_CONFIG.sfxVolume === "number")
+            ? GAME_CONFIG.sfxVolume : 1.0;
+        this.masterGain.gain.value = (options.masterVolume ?? 0.3) * cfgMaster * cfgSfx;
         this.masterGain.connect(this.ctx.destination);
 
         // Engine State
