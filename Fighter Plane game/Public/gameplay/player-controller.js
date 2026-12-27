@@ -209,16 +209,21 @@ class PlayerController {
         // ======================================================
         // 3) Input -> desired pitch/roll
         // ======================================================
-        const pitchInput =
+        const pitchInputRaw =
             (this.input.getAction("pitchDown") ? 1 : 0) -
             (this.input.getAction("pitchUp") ? 1 : 0);
+
+        // User settings (defaults sensitivity=1, invertY=false = original feel).
+        // GAME_CONFIG is updated live by Settings.applyLive().
+        const pitchInput = GAME_CONFIG.invertY ? -pitchInputRaw : pitchInputRaw;
+        const sensitivity = GAME_CONFIG.sensitivity ?? 1;
 
         const rollInput =
             (this.input.getAction("rollRight") ? 1 : 0) -
             (this.input.getAction("rollLeft") ? 1 : 0);
 
-        this.desiredPitch = (-pitchInput) * this.maxPitch;
-        this.desiredRoll = (rollInput) * this.maxRoll;
+        this.desiredPitch = (-pitchInput) * this.maxPitch * sensitivity;
+        this.desiredRoll = (rollInput) * this.maxRoll * sensitivity;
 
         // ======================================================
         // 4) Smooth Pitch / Roll

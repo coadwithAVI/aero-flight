@@ -16,8 +16,8 @@ window.addEventListener("load", () => {
     // ------------------------------------------------------------
     window.mobileState = { x: 0, y: 0, fire: false, boost: false };
 
-    const procAudio = (typeof ProceduralAudio !== "undefined") ? new ProceduralAudio() : null;
-    const sfx = (typeof SFXManager !== "undefined") ? new SFXManager({ masterVolume: 0.4, enableEngineHum: false }) : null;
+    const procAudio = (typeof ProceduralAudio !== "undefined") ? new ProceduralAudio(window.Settings ? window.Settings.load() : {}) : null;
+    let sfx = null; // assigned to game.sfx after GameManager init (below)
     
     // Audio Unlocker
     const unlockAudio = () => {
@@ -37,6 +37,15 @@ window.addEventListener("load", () => {
     game.isPaused = true; // Start paused until lobby launch
     game.isRunning = true;
     window.game = game;
+
+    // Reuse the SFX manager GameManager created (keeping its original 0.4
+    // base volume) instead of creating a second audio context.
+    sfx = game.sfx;
+    if (sfx) {
+        sfx.baseVolume = 0.4;
+        if (window.Settings) window.Settings.applyLive(null, game);
+    }
+    if (procAudio) game.procAudio = procAudio;
 
     if (!game.uiManager && typeof UIManager !== "undefined") {
         game.uiManager = new UIManager();
@@ -134,6 +143,7 @@ window.addEventListener("load", () => {
 
     // Game Logic Variables
     let gameStartedOnce = false;
+    let matchLive = false; // true only while a match is running (pause menu gate)
     let ringClaimBlockedUntil = 0;
     let ringSystem = null;
     let lastFireTime = 0; 
@@ -168,6 +178,8 @@ window.addEventListener("load", () => {
     mpClient.onDisconnected = (reason) => {
         console.warn("❌ Disconnected:", reason);
         if (getUI()) getUI().onDisconnected(reason);
+        matchLive = false;
+        if (game.uiManager) game.uiManager.hidePause();
         game.isPaused = true;
         if (game.renderer?.domElement) game.renderer.domElement.style.display = "none";
     };
@@ -182,6 +194,8 @@ window.addEventListener("load", () => {
         if (getUI()) getUI().onLobbyUpdate(msg);
 
         // Ensure game is paused in lobby
+        matchLive = false;
+        if (game.uiManager) game.uiManager.hidePause();
         game.isPaused = true;
         if (game.renderer?.domElement) game.renderer.domElement.style.display = "none";
     };
@@ -191,6 +205,8 @@ window.addEventListener("load", () => {
         console.log("🚀 Game Launching...");
         
         gameStartedOnce = true;
+        matchLive = true;
+        if (game.uiManager) game.uiManager.hidePause();
         game.isPaused = false;
         ringClaimBlockedUntil = performance.now() + 2000;
         
@@ -211,7 +227,9 @@ window.addEventListener("load", () => {
         switch (evt.type) {
             case "GAME_OVER":
                 console.log("🏁 Game Over:", evt.msg);
-                game.isPaused = true; 
+                matchLive = false;
+                if (game.uiManager) game.uiManager.hidePause();
+                game.isPaused = true;
                 // Don't hide canvas immediately so they can see result, but UI covers it
                 if (getUI()) getUI().onGameOver(evt.msg);
                 break;
@@ -243,6 +261,30 @@ window.addEventListener("load", () => {
     };
 
     mpClient.connect();
+
+    // Pause menu (pause button / ESC). Active only while a match is live.
+    // Settings opens in-game and the game stays paused until RESUME.
+    if (game.uiManager) {
+        game.uiManager.setOnPause(() => {
+            if (!matchLive) return;
+            game.isPaused = true;
+            game.uiManager.showPause();
+        });
+        game.uiManager.setOnResume(() => {
+            if (!matchLive) return;
+            game.isPaused = false;
+        });
+        game.uiManager.setOnSettings(() => {
+            if (!matchLive) return;
+            game.uiManager.openSettings();
+        });
+        game.uiManager.setOnAbort(() => {
+            window.location.href = "./index.html";
+        });
+        game.uiManager.setOnPlayAgain(() => {
+            location.reload();
+        });
+    }
 
     // ------------------------------------------------------------
     // 7. HELPER FUNCTIONS
@@ -335,6 +377,26 @@ window.addEventListener("load", () => {
     game.animate = function () {
         requestAnimationFrame(game.animate);
 
+        const dt = Math.min(game.clock.getDelta(), 0.1);
+
+        // Input + pause toggle must run even while paused (ESC resumes, or
+        // closes settings back to the pause menu), so check before returning.
+        if (game.inputManager && typeof game.inputManager.update === "function") {
+            game.inputManager.update(dt);
+        }
+
+        if (matchLive && game.uiManager && game.inputManager && game.inputManager.getAction("pause")) {
+            if (game.uiManager.isSettingsOpen && game.uiManager.isSettingsOpen()) {
+                game.uiManager.closeSettings(); // back to pause menu, still paused
+            } else if (game.isPaused) {
+                game.isPaused = false;
+                game.uiManager.hidePause();
+            } else {
+                game.isPaused = true;
+                game.uiManager.showPause();
+            }
+        }
+
         // If paused, render static
         if (game.isPaused) {
             if (game.renderer?.domElement?.style.display !== "none") {
@@ -344,14 +406,12 @@ window.addEventListener("load", () => {
         }
 
         try {
-            const dt = Math.min(game.clock.getDelta(), 0.1);
             const now = performance.now();
 
             // Local Player Logic
             if (game.playerController && !game.playerController.isRespawning) {
                 
-                // 1. Inputs Update
-                game.inputManager.update(dt);
+                // 1. Inputs Update (done at the top of animate, incl. while paused)
 
                 // 2. MOBILE INPUTS (Fail-Safe Logic)
                 if (window.mobileState) {

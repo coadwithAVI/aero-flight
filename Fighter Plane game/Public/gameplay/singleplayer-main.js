@@ -26,7 +26,7 @@ window.addEventListener("load", () => {
     // ----------------------------------------------------------
     const game = new GameManager();
     game.init();
-    game.procAudio = new ProceduralAudio();
+    game.procAudio = new ProceduralAudio(window.Settings ? window.Settings.load() : {});
     window.game = game;
 
     const leaderboard = new LeaderboardUI();
@@ -141,25 +141,28 @@ window.addEventListener("load", () => {
     // ⏸ Pause Menu Buttons
     // ======================================================
     if (game.uiManager) {
-        game.uiManager.pauseBtn.onclick = () => {
+        game.uiManager.setOnPause(() => {
             game.isPaused = true;
             game.uiManager.showPause();
-            if (game.procAudio) game.procAudio.medkit();
-        };
+        });
 
-        game.uiManager.resumeBtn.onclick = () => {
+        game.uiManager.setOnResume(() => {
             game.isPaused = false;
-            game.uiManager.hidePause();
-            if (game.procAudio) game.procAudio.medkit();
-        };
+        });
 
-        game.uiManager.settingsBtn.onclick = () => {
-            window.location.href = "./settings.html";
-        };
+        game.uiManager.setOnPlayAgain(() => {
+            location.reload();
+        });
 
-        game.uiManager.abortBtn.onclick = () => {
+        // Settings opens in-game and the game stays paused until RESUME.
+        // (Never navigate away to settings.html mid-game: that loses the run.)
+        game.uiManager.setOnSettings(() => {
+            game.uiManager.openSettings();
+        });
+
+        game.uiManager.setOnAbort(() => {
             window.location.href = "./index.html";
-        };
+        });
     }
 
     // ----------------------------------------------------------
@@ -170,36 +173,31 @@ window.addEventListener("load", () => {
 
         requestAnimationFrame(game.animate.bind(game));
 
+        const dt = game.clock.getDelta();
+
+        // Input + pause toggle must run even while paused (ESC resumes, or
+        // closes settings back to the pause menu), so check before returning.
+        if (game.inputManager && typeof game.inputManager.update === "function") {
+            game.inputManager.update(dt);
+        }
+
+        if (game.uiManager && game.inputManager && game.inputManager.getAction("pause")) {
+            if (game.uiManager.isSettingsOpen && game.uiManager.isSettingsOpen()) {
+                game.uiManager.closeSettings(); // back to pause menu, still paused
+            } else if (typeof game.uiManager.getMode !== "function" || game.uiManager.getMode() === "pause") {
+                game.isPaused = !game.isPaused;
+                if (game.isPaused) game.uiManager.showPause();
+                else game.uiManager.hidePause();
+            }
+        }
+
         if (game.isPaused) {
             game.renderer.render(game.scene, game.camera);
             return;
         }
 
-        const dt = game.clock.getDelta();
-
         if (game.procAudio && game.procAudio.musicPlaying !== "game") {
             game.procAudio.playGameMusic();
-        }
-
-        // ---- INPUT
-        if (game.inputManager && typeof game.inputManager.update === "function") {
-            game.inputManager.update(dt);
-        }
-
-        // ======================================================
-        // ⏸ Pause Toggle (ESC + button)
-        // ======================================================
-        if (game.uiManager && game.inputManager) {
-            if (game.inputManager.getAction("pause")) {
-                game.isPaused = !game.isPaused;
-
-                if (game.isPaused) {
-                    game.uiManager.showPause();
-                    if (game.procAudio) game.procAudio.medkit();
-                } else {
-                    game.uiManager.hidePause();
-                }
-            }
         }
 
         // ---- PLAYER
@@ -391,7 +389,7 @@ window.addEventListener("load", () => {
 
         game.isPaused = false;
 
-        if (game.uiManager) game.uiManager.hideGameOver();
+        if (game.uiManager) game.uiManager.hidePause();
 
         game.playerController.respawnInstant();
 

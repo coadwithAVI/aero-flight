@@ -21,6 +21,7 @@ class MusicManager {
         // ✅ Disabled by default because ProceduralAudio handles music
         this.enabled = !!options.enabled; // default false
         this.volume = options.volume ?? 0.15;
+        this.baseVolume = this.volume;
     }
 
     init() {
@@ -109,6 +110,15 @@ class MusicManager {
     setVolume(v) {
         this.volume = Math.max(0, Math.min(1, v));
         if (this.masterGain) this.masterGain.gain.value = this.volume;
+    }
+
+    /**
+     * Applies the Master Volume and Music Volume settings, relative to the
+     * base volume this manager was created with (defaults = unchanged).
+     */
+    setMusicVolume(masterVolume = 1, musicVolume = 0.7) {
+        const clamp01 = (v) => Math.max(0, Math.min(1, v));
+        this.setVolume(this.baseVolume * clamp01(masterVolume) * (clamp01(musicVolume) / 0.7));
     }
 }
 

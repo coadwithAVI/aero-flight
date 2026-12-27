@@ -98,6 +98,9 @@ class GameManager {
         this.sfx = new SFXManager();
         this.music = new MusicManager();
 
+        // Apply saved user settings (volumes) to the audio systems
+        if (typeof Settings !== "undefined") Settings.applyLive(null, this);
+
         // Input (pass GameManager so input can unlock audio if needed)
         this.inputManager = new InputManager(this);
 
@@ -107,7 +110,6 @@ class GameManager {
 
         // Map
         this.map = new GameMap(this.scene);
-        this.terrainMesh
 
         // Player
         this.playerController = new PlayerController(this.scene, this.inputManager);

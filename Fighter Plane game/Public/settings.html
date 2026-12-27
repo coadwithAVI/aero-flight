@@ -214,7 +214,8 @@
     <div class="card">
       <h1>SETTINGS</h1>
       <div class="subtitle">
-        Your settings are saved locally (browser). They will apply to Singleplayer & Multiplayer.
+        Your settings are saved locally (browser). They apply to Singleplayer & Multiplayer,
+        and can also be changed in-game from the pause menu (ESC) without leaving the game.
       </div>
 
       <div class="grid">
@@ -286,33 +287,20 @@
     Sky Pilot • Settings stored via localStorage
   </div>
 
+  <script src="./core/settings.js"></script>
   <script>
     // ===============================
-    // Settings storage
+    // Settings storage (shared module: core/settings.js)
     // ===============================
-    const STORAGE_KEY = "SKY_PILOT_SETTINGS";
-
-    const DEFAULTS = {
-      masterVolume: 1.0,
-      musicVolume: 0.7,
-      sfxVolume: 1.0,
-      sensitivity: 1.0,
-      invertY: false
-    };
+    const STORAGE_KEY = Settings.KEY;
+    const DEFAULTS = Settings.DEFAULTS;
 
     function loadSettings() {
-      try {
-        const raw = localStorage.getItem(STORAGE_KEY);
-        if (!raw) return { ...DEFAULTS };
-        const parsed = JSON.parse(raw);
-        return { ...DEFAULTS, ...parsed };
-      } catch {
-        return { ...DEFAULTS };
-      }
+      return Settings.load();
     }
 
     function saveSettings(settings) {
-      localStorage.setItem(STORAGE_KEY, JSON.stringify(settings));
+      Settings.save(settings);
     }
 
     function setVal(id, value) {

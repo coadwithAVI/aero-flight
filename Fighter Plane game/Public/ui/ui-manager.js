@@ -95,6 +95,50 @@ class UIManager {
         `;
         document.body.appendChild(this.pauseMenu);
 
+        // 2b. Settings Panel (opened from the pause menu. The game stays
+        // paused behind it and only resumes via the RESUME button.)
+        this.settingsMenu = document.createElement('div');
+        this.settingsMenu.id = 'settings-menu';
+        this.settingsMenu.className = 'overlay hidden';
+        this.settingsMenu.innerHTML = `
+            <div class="menu-content settings-content">
+                <h1 class="menu-title">SETTINGS</h1>
+                <div class="settings-row">
+                    <label for="setMasterVolume">Master Volume</label>
+                    <input id="setMasterVolume" type="range" min="0" max="1" step="0.01" />
+                    <span class="value" id="setMasterVolumeVal"></span>
+                </div>
+                <div class="settings-row">
+                    <label for="setMusicVolume">Music Volume</label>
+                    <input id="setMusicVolume" type="range" min="0" max="1" step="0.01" />
+                    <span class="value" id="setMusicVolumeVal"></span>
+                </div>
+                <div class="settings-row">
+                    <label for="setSfxVolume">SFX Volume</label>
+                    <input id="setSfxVolume" type="range" min="0" max="1" step="0.01" />
+                    <span class="value" id="setSfxVolumeVal"></span>
+                </div>
+                <div class="settings-row">
+                    <label for="setSensitivity">Sensitivity</label>
+                    <input id="setSensitivity" type="range" min="0.2" max="2.0" step="0.05" />
+                    <span class="value" id="setSensitivityVal"></span>
+                </div>
+                <div class="settings-toggle">
+                    <span>Invert Y Axis</span>
+                    <label class="switch">
+                        <input id="setInvertY" type="checkbox" />
+                        <span class="slider"></span>
+                    </label>
+                </div>
+                <div class="menu-buttons">
+                    <button id="settingsBackBtn" class="menu-btn primary">BACK</button>
+                    <button id="settingsResetBtn" class="menu-btn danger">RESET DEFAULTS</button>
+                </div>
+                <div class="settings-note">Changes apply instantly. The game stays paused until you press RESUME.</div>
+            </div>
+        `;
+        document.body.appendChild(this.settingsMenu);
+
         // Store references to buttons for external access (logic compatibility)
         this.pauseBtn = document.getElementById('pauseBtn');
         this.resumeBtn = document.getElementById('resumeBtn');
@@ -326,6 +370,54 @@ class UIManager {
                 box-shadow: 0 0 15px var(--danger);
             }
 
+            /* --- SETTINGS PANEL --- */
+            .settings-content { width: min(520px, 92vw); }
+
+            .settings-row {
+                display: grid;
+                grid-template-columns: 140px 1fr 44px;
+                gap: 10px;
+                align-items: center;
+                color: #fff;
+                font-size: 1.05rem;
+                margin: 12px 0;
+                text-align: left;
+            }
+            .settings-row .value { text-align: right; font-family: Consolas, monospace; }
+            .settings-row input[type="range"] { width: 100%; }
+
+            .settings-toggle {
+                display: flex;
+                justify-content: space-between;
+                align-items: center;
+                color: #fff;
+                font-size: 1.05rem;
+                margin: 12px 0;
+            }
+
+            .switch { position: relative; width: 44px; height: 24px; }
+            .switch input { opacity: 0; width: 0; height: 0; }
+            .switch .slider {
+                position: absolute; cursor: pointer;
+                top: 0; left: 0; right: 0; bottom: 0;
+                background-color: rgba(255,255,255,0.2);
+                transition: 0.2s; border-radius: 20px;
+                border: 1px solid rgba(255,255,255,0.18);
+            }
+            .switch .slider:before {
+                position: absolute; content: "";
+                height: 18px; width: 18px; left: 3px; top: 2px;
+                background-color: white; transition: 0.2s; border-radius: 50%;
+            }
+            .switch input:checked + .slider { background-color: rgba(0, 212, 255, 0.45); }
+            .switch input:checked + .slider:before { transform: translateX(20px); }
+
+            .settings-note {
+                color: rgba(255,255,255,0.6);
+                font-size: 0.9rem;
+                margin-top: 14px;
+            }
+
             /* Mobile Adjustments */
             @media (max-width: 768px) {
                 .bottom-left { bottom: 10px; left: 10px; transform: none; }
@@ -379,9 +471,32 @@ class UIManager {
         if (this.settingsBtn) {
             this.settingsBtn.addEventListener("click", () => {
                 if (typeof this.onSettings === "function") this.onSettings();
-                else alert("Settings not implemented yet.");
+                else this.openSettings();
             });
         }
+
+        // Settings panel: edits save + apply live; the game remains paused
+        // because opening/closing the panel never touches the paused state.
+        ["setMasterVolume", "setMusicVolume", "setSfxVolume", "setSensitivity"].forEach((id) => {
+            const el = document.getElementById(id);
+            if (el) el.addEventListener("input", () => {
+                this._refreshSettingsLabels();
+                this._saveSettingsFromPanel();
+            });
+        });
+
+        const invertEl = document.getElementById("setInvertY");
+        if (invertEl) invertEl.addEventListener("change", () => this._saveSettingsFromPanel());
+
+        const backBtn = document.getElementById("settingsBackBtn");
+        if (backBtn) backBtn.addEventListener("click", () => this.closeSettings());
+
+        const resetBtn = document.getElementById("settingsResetBtn");
+        if (resetBtn) resetBtn.addEventListener("click", () => {
+            if (window.Settings) window.Settings.reset();
+            this._loadSettingsIntoPanel();
+            if (window.Settings) window.Settings.applyLive(null, window.game);
+        });
 
         if (this.abortBtn) {
             this.abortBtn.addEventListener("click", () => {
@@ -406,6 +521,7 @@ class UIManager {
      */
     showPause() {
         this._mode = "pause";
+        if (this.settingsMenu) this.settingsMenu.classList.add('hidden');
         if (this.pauseMenu) this.pauseMenu.classList.remove('hidden');
         if (this.hudContainer) this.hudContainer.style.filter = 'blur(4px)';
         if (this.settingsBtn) this.settingsBtn.style.display = "inline-block";
@@ -422,7 +538,82 @@ class UIManager {
      */
     hidePause() {
         if (this.pauseMenu) this.pauseMenu.classList.add('hidden');
+        if (this.settingsMenu) this.settingsMenu.classList.add('hidden');
         if (this.hudContainer) this.hudContainer.style.filter = 'none';
+    }
+
+    // ----------------------------------------------------------
+    // Settings panel (pause menu -> SETTINGS). Opening/closing it
+    // never changes the game's paused state.
+    // ----------------------------------------------------------
+    _panelSettings() {
+        if (window.Settings) return window.Settings.load();
+        const cfg = (typeof GAME_CONFIG !== "undefined") ? GAME_CONFIG : {};
+        return {
+            masterVolume: cfg.masterVolume ?? 1,
+            musicVolume: cfg.musicVolume ?? 0.7,
+            sfxVolume: cfg.sfxVolume ?? 1,
+            sensitivity: cfg.sensitivity ?? 1,
+            invertY: !!cfg.invertY
+        };
+    }
+
+    _loadSettingsIntoPanel() {
+        const s = this._panelSettings();
+        const setVal = (id, v) => { const el = document.getElementById(id); if (el) el.value = v; };
+        setVal("setMasterVolume", s.masterVolume);
+        setVal("setMusicVolume", s.musicVolume);
+        setVal("setSfxVolume", s.sfxVolume);
+        setVal("setSensitivity", s.sensitivity);
+        const invertEl = document.getElementById("setInvertY");
+        if (invertEl) invertEl.checked = !!s.invertY;
+        this._refreshSettingsLabels();
+    }
+
+    _refreshSettingsLabels() {
+        const show = (inputId, labelId) => {
+            const input = document.getElementById(inputId);
+            const label = document.getElementById(labelId);
+            if (input && label) label.innerText = parseFloat(input.value).toFixed(2);
+        };
+        show("setMasterVolume", "setMasterVolumeVal");
+        show("setMusicVolume", "setMusicVolumeVal");
+        show("setSfxVolume", "setSfxVolumeVal");
+        show("setSensitivity", "setSensitivityVal");
+    }
+
+    _saveSettingsFromPanel() {
+        if (!window.Settings) return;
+        const num = (id) => parseFloat(document.getElementById(id)?.value);
+        const invertEl = document.getElementById("setInvertY");
+        const settings = window.Settings.save({
+            masterVolume: num("setMasterVolume"),
+            musicVolume: num("setMusicVolume"),
+            sfxVolume: num("setSfxVolume"),
+            sensitivity: num("setSensitivity"),
+            invertY: invertEl ? invertEl.checked : false
+        });
+        window.Settings.applyLive(settings, window.game);
+    }
+
+    openSettings() {
+        this._loadSettingsIntoPanel();
+        if (this.pauseMenu) this.pauseMenu.classList.add('hidden');
+        if (this.settingsMenu) this.settingsMenu.classList.remove('hidden');
+    }
+
+    closeSettings() {
+        if (this.settingsMenu) this.settingsMenu.classList.add('hidden');
+        // Back to the pause menu (still paused; RESUME is a separate click)
+        if (this._mode === "pause" && this.pauseMenu) this.pauseMenu.classList.remove('hidden');
+    }
+
+    isSettingsOpen() {
+        return !!(this.settingsMenu && !this.settingsMenu.classList.contains('hidden'));
+    }
+
+    getMode() {
+        return this._mode;
     }
 
     // ✅ FIXED VICTORY SCREEN

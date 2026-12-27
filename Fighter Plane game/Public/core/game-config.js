@@ -27,3 +27,14 @@ const GAME_CONFIG = {
 
 // Agar ES6 use kar rahe ho:
 // export default GAME_CONFIG;
+
+// Saved user settings (settings.html / pause menu) override the audio and
+// control defaults above. core/settings.js must be included before this file.
+if (typeof Settings !== "undefined") {
+    const savedSettings = Settings.load();
+    GAME_CONFIG.masterVolume = savedSettings.masterVolume;
+    GAME_CONFIG.musicVolume = savedSettings.musicVolume;
+    GAME_CONFIG.sfxVolume = savedSettings.sfxVolume;
+    GAME_CONFIG.sensitivity = savedSettings.sensitivity;
+    GAME_CONFIG.invertY = savedSettings.invertY;
+}

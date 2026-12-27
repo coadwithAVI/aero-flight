@@ -3,14 +3,21 @@
 // ==========================================
 
 class ProceduralAudio {
-  constructor() {
+  constructor(options = {}) {
     const AudioContext = window.AudioContext || window.webkitAudioContext;
     this.ctx = new AudioContext();
 
-    // master volume
+    // master volume (base 0.5 = original loudness at masterVolume 1)
+    this.baseMasterVolume = 0.5;
     this.master = this.ctx.createGain();
-    this.master.gain.value = 0.5;
     this.master.connect(this.ctx.destination);
+
+    // buses: background music and sound effects are controlled separately
+    this.musicGain = this.ctx.createGain();
+    this.musicGain.connect(this.master);
+    this.sfxGain = this.ctx.createGain();
+    this.sfxGain.connect(this.master);
+    this.setVolumes(options);
 
     // music control
     this.musicIntervals = [];
@@ -19,6 +26,15 @@ class ProceduralAudio {
     // boost loop state
     this.boostNoise = null;
     this.boostGain = null;
+  }
+
+  // Applies user settings. Defaults (master 1, music 0.7, sfx 1) reproduce
+  // the original mix exactly: music is normalised by its 0.7 default.
+  setVolumes({ masterVolume = 1, musicVolume = 0.7, sfxVolume = 1 } = {}) {
+    const clamp01 = (v) => Math.max(0, Math.min(1, v));
+    this.master.gain.value = this.baseMasterVolume * clamp01(masterVolume);
+    this.musicGain.gain.value = clamp01(musicVolume) / 0.7;
+    this.sfxGain.gain.value = clamp01(sfxVolume);
   }
 
   async unlock() {
@@ -71,7 +87,7 @@ class ProceduralAudio {
 
       osc.connect(filter);
       filter.connect(g);
-      g.connect(this.master);
+      g.connect(this.musicGain);
 
       osc.start(time);
       osc.stop(time + 0.38);
@@ -128,7 +144,7 @@ class ProceduralAudio {
 
       osc.connect(filter);
       filter.connect(g);
-      g.connect(this.master);
+      g.connect(this.musicGain);
 
       osc.start(time);
       osc.stop(time + 0.13);
@@ -183,7 +199,7 @@ class ProceduralAudio {
 
     osc.connect(filter);
     filter.connect(gain);
-    gain.connect(this.master);
+    gain.connect(this.sfxGain);
 
     osc.start(t);
     osc.stop(t + 1.2);
@@ -207,7 +223,7 @@ class ProceduralAudio {
     gain.gain.exponentialRampToValueAtTime(0.01, t + 0.5);
 
     osc.connect(gain);
-    gain.connect(this.master);
+    gain.connect(this.sfxGain);
 
     osc.start(t);
     osc.stop(t + 0.5);
@@ -221,7 +237,7 @@ class ProceduralAudio {
     gain2.gain.exponentialRampToValueAtTime(0.01, t + 0.3);
 
     osc2.connect(gain2);
-    gain2.connect(this.master);
+    gain2.connect(this.sfxGain);
 
     osc2.start(t);
     osc2.stop(t + 0.3);
@@ -242,7 +258,7 @@ class ProceduralAudio {
     gain.gain.exponentialRampToValueAtTime(0.01, t + 0.2);
 
     osc.connect(gain);
-    gain.connect(this.master);
+    gain.connect(this.sfxGain);
 
     osc.start(t);
     osc.stop(t + 0.2);
@@ -277,7 +293,7 @@ class ProceduralAudio {
 
     noise.connect(filter);
     filter.connect(gain);
-    gain.connect(this.master);
+    gain.connect(this.sfxGain);
 
     noise.start();
     this.boostNoise = noise;
@@ -317,7 +333,7 @@ class ProceduralAudio {
     gain.gain.linearRampToValueAtTime(0, t + dur);
 
     osc.connect(gain);
-    gain.connect(this.master);
+    gain.connect(this.sfxGain);
 
     osc.start(t);
     osc.stop(t + dur + 0.1);

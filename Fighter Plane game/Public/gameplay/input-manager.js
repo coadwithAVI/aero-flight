@@ -11,6 +11,10 @@ class InputManager {
         this._lastMouseY = null;
         this.enabled = true;
 
+        // Edge-triggered pause: getAction("pause") is true for one frame only
+        this._pausePrev = false;
+        this._pauseJustPressed = false;
+
         // --- KEYBOARD EVENTS ---
         window.addEventListener("keydown", (e) => {
             this.keys[e.code] = true;
@@ -54,6 +58,11 @@ class InputManager {
     }
 
     update(dt) {
+        // Refresh the ESC edge state once per frame (called by the game loop)
+        const pauseNow = !!(this.keys.Escape || this.keys["escape"]);
+        this._pauseJustPressed = pauseNow && !this._pausePrev;
+        this._pausePrev = pauseNow;
+
         if (!this.enabled) return;
         this.mouse.dx *= 0.7;
         this.mouse.dy *= 0.7;
@@ -85,7 +94,10 @@ class InputManager {
 
             // --- PITCH ---
             case "pitchUp":      return isPressed("KeyS", "ArrowDown", "s", "MobileDown");
-            case "pitchDown":    return isPressed("KeyW", "ArrowUp", "w", "MobileUp"); 
+            case "pitchDown":    return isPressed("KeyW", "ArrowUp", "w", "MobileUp");
+
+            // --- PAUSE (edge-triggered ESC, see update()) ---
+            case "pause":        return this._pauseJustPressed;
 
             default: return false;
         }

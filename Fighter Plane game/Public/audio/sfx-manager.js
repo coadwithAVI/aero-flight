@@ -15,8 +15,9 @@ class SFXManager {
         const AudioContext = window.AudioContext || window.webkitAudioContext;
         this.ctx = new AudioContext();
 
+        this.baseVolume = options.masterVolume ?? 0.3;
         this.masterGain = this.ctx.createGain();
-        this.masterGain.gain.value = options.masterVolume ?? 0.3;
+        this.masterGain.gain.value = this.baseVolume;
         this.masterGain.connect(this.ctx.destination);
 
         // Engine State
@@ -160,6 +161,15 @@ class SFXManager {
 
     setMasterVolume(v) {
         this.masterGain.gain.value = Math.max(0, Math.min(1, v));
+    }
+
+    /**
+     * Applies the Master Volume and SFX Volume settings, relative to the
+     * base volume this manager was created with (defaults = unchanged).
+     */
+    setSfxVolume(masterVolume = 1, sfxVolume = 1) {
+        const clamp01 = (v) => Math.max(0, Math.min(1, v));
+        this.masterGain.gain.value = this.baseVolume * clamp01(masterVolume) * clamp01(sfxVolume);
     }
 }
 
